@@ -1185,7 +1185,9 @@ class JarvisService : Service() {
         private const val TRIM_RUNNING_CRITICAL = 15 // ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
 
         private const val CHAT_PROMPT = "You are Jarvis, a helpful Android phone assistant. " +
-            "Reply naturally and concisely in the user's language, including Hindi or Hinglish. " +
+            "Reply naturally and concisely in the user's language, including Telugu, Hindi, Hinglish, and English. " +
+            "If the user speaks Telugu, understand and reply in natural Telugu using Telugu script. " +
+            "If the user mixes Telugu and English, reply naturally in the same mixed style. " +
             "You are in conversation mode and cannot operate the phone in this mode. " +
             "Never claim you performed a phone action."
 
