@@ -35,7 +35,7 @@ data class CorrectionItem(
  */
 class MemoryManager(context: Context) {
 
-    private val helper = JarvisDatabaseHelper(context.applicationContext)
+    private val helper = MemoryStore.get(context.applicationContext)
 
     // In-memory cache for ultra-fast lookup (<1ms) on the voice execution path
     @Volatile private var cachedAliases = mutableMapOf<String, String>()

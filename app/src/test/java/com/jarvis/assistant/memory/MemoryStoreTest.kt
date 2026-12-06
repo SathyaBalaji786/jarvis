@@ -169,7 +169,7 @@ class MemoryStoreTest {
         android.database.sqlite.SQLiteDatabase.create(null).use { db ->
             db.execSQL("CREATE TABLE task(id INTEGER PRIMARY KEY, text TEXT NOT NULL, ok INTEGER NOT NULL, updated INTEGER NOT NULL)")
             db.execSQL("INSERT INTO task VALUES (1, 'open maps', 1, 23)")
-            store.onUpgrade(db, 2, 3)
+            store.onUpgrade(db, 2, 4)
             db.rawQuery("SELECT text, ok, for_context FROM task", null).use {
                 assertTrue(it.moveToFirst())
                 assertEquals("open maps", it.getString(0))

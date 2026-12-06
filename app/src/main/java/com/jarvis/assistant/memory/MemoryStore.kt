@@ -24,38 +24,92 @@ class MemoryStore private constructor(context: Context) :
     @Volatile private var ftsReady = false
 
     override fun onCreate(db: SQLiteDatabase) {
+        ensureSchema(db)
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        ensureSchema(db)
+    }
+
+    private fun ensureSchema(db: SQLiteDatabase) {
         db.execSQL(
-            "CREATE TABLE alias(id INTEGER PRIMARY KEY AUTOINCREMENT, phrase TEXT NOT NULL UNIQUE, target TEXT NOT NULL, " +
-                "label TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS alias(id INTEGER PRIMARY KEY AUTOINCREMENT, phrase TEXT NOT NULL UNIQUE, target TEXT NOT NULL, label TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL)"
         )
         db.execSQL(
-            "CREATE TABLE fact(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, style INTEGER NOT NULL DEFAULT 0, " +
-                "updated INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS fact(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, style INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL)"
         )
         createTaskTable(db)
-        addReplaySchema(db)
+
+        ensureTaskColumn(db, "state", "TEXT")
+        ensureTaskColumn(db, "for_context", "INTEGER NOT NULL DEFAULT 1")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS task_step(id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES task(id) ON DELETE CASCADE, label TEXT NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS task_step_order ON task_step(task_id, id)")
+
+        // Tables previously owned by JarvisDatabaseHelper.
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL,
+                key_text TEXT NOT NULL,
+                value_text TEXT NOT NULL,
+                confidence REAL DEFAULT 1.0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )""".trimIndent()
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS aliases (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                trigger_phrase TEXT UNIQUE NOT NULL,
+                target_name TEXT NOT NULL,
+                alias_type TEXT NOT NULL DEFAULT 'app',
+                created_at INTEGER NOT NULL
+            )""".trimIndent()
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS command_corrections (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                original_phrase TEXT UNIQUE NOT NULL,
+                corrected_action TEXT NOT NULL,
+                usage_count INTEGER DEFAULT 1,
+                updated_at INTEGER NOT NULL
+            )""".trimIndent()
+        )
+
+        val now = System.currentTimeMillis()
+        db.execSQL("INSERT OR IGNORE INTO aliases (trigger_phrase,target_name,alias_type,created_at) VALUES ('yt','YouTube','app',$now)")
+        db.execSQL("INSERT OR IGNORE INTO aliases (trigger_phrase,target_name,alias_type,created_at) VALUES ('insta','Instagram','app',$now)")
+        db.execSQL("INSERT OR IGNORE INTO aliases (trigger_phrase,target_name,alias_type,created_at) VALUES ('fb','Facebook','app',$now)")
+        db.execSQL("INSERT OR IGNORE INTO aliases (trigger_phrase,target_name,alias_type,created_at) VALUES ('wp','WhatsApp','app',$now)")
+
         try {
-            db.execSQL("CREATE VIRTUAL TABLE fact_fts USING fts4(text)")
+            db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS fact_fts USING fts4(text)")
         } catch (_: SQLException) {
             // Full-text search is optional; searches fall back to LIKE.
         }
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) createTaskTable(db)
-        if (oldVersion < 3) addReplaySchema(db)
-    }
-
     private fun createTaskTable(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS task(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, ok INTEGER NOT NULL, updated INTEGER NOT NULL)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS task(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, ok INTEGER NOT NULL, updated INTEGER NOT NULL)"
+        )
     }
 
-    private fun addReplaySchema(db: SQLiteDatabase) {
-        // Older entries have only their command and outcome. Keep them available in history.
-        db.execSQL("ALTER TABLE task ADD COLUMN state TEXT")
-        db.execSQL("ALTER TABLE task ADD COLUMN for_context INTEGER NOT NULL DEFAULT 1")
-        db.execSQL("CREATE TABLE task_step(id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES task(id) ON DELETE CASCADE, label TEXT NOT NULL)")
-        db.execSQL("CREATE INDEX task_step_order ON task_step(task_id, id)")
+    private fun ensureTaskColumn(db: SQLiteDatabase, column: String, definition: String) {
+        val exists = db.rawQuery("PRAGMA table_info(task)", null).use { cursor ->
+            var found = false
+            while (cursor.moveToNext()) {
+                if (cursor.getString(1) == column) {
+                    found = true
+                    break
+                }
+            }
+            found
+        }
+        if (!exists) db.execSQL("ALTER TABLE task ADD COLUMN $column $definition")
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -371,7 +425,7 @@ class MemoryStore private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "jarvis_memory.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
         const val MAX_FACTS = 300
         const val MAX_TASKS = 100
 
