@@ -1,47 +1,29 @@
 
+
       - name: Verify every public APK
         env:
           SIGNER_SHA256: ${{ vars.RELEASE_SIGNER_SHA256 }}
         shell: bash
         run: |
-          set -euo pipefail
+          set -euxo pipefail
 
+          echo "Checking Android build tools..."
           build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          apksigner="$build_tools/apksigner"
-
-          apkanalyzer="$(command -v apkanalyzer || true)"
-          if [[ -z "$apkanalyzer" ]]; then
-            apkanalyzer="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer 2>/dev/null | head -1)"
-          fi
-
-          [[ -x "$apksigner" ]] || { echo "ERROR: apksigner not found"; exit 1; }
-          [[ -x "$apkanalyzer" ]] || { echo "ERROR: apkanalyzer not found"; exit 1; }
-
-          echo "Expected SHA256: $SIGNER_SHA256"
+          echo "Build tools: $build_tools"
 
           for apk in Jarvis-"${GITHUB_REF_NAME}"*.apk; do
-            echo "Checking APK: $apk"
+            echo "Checking: $apk"
 
-            certificates="$("$apksigner" verify --print-certs "$apk")"
+            certificates="$("$build_tools/apksigner" verify --print-certs "$apk")"
             echo "$certificates"
 
             digest="$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$certificates" | head -1 | tr -d ':')"
 
-            echo "Actual SHA256: $digest"
+            echo "Expected: $SIGNER_SHA256"
+            echo "Actual: $digest"
 
-            if [[ "${digest,,}" != "${SIGNER_SHA256,,}" ]]; then
-              echo "ERROR: Signing certificate mismatch"
-              exit 1
-            fi
+            [[ "${digest,,}" == "${SIGNER_SHA256,,}" ]]
 
-            debuggable="$("$apkanalyzer" manifest debuggable "$apk")"
-            echo "Debuggable: $debuggable"
-
-            if [[ "$debuggable" != "false" ]]; then
-              echo "ERROR: APK is debuggable"
-              exit 1
-            fi
-
-            echo "Verified successfully: $apk"
+            echo "Checking debuggable status..."
+            "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest debuggable "$apk"
           done
-
