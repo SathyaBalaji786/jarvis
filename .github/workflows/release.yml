@@ -1,5 +1,4 @@
 
-
       - name: Verify every public APK
         env:
           SIGNER_SHA256: ${{ vars.RELEASE_SIGNER_SHA256 }}
@@ -45,3 +44,4 @@
 
             echo "Verified successfully: $apk"
           done
+
