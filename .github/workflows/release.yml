@@ -85,11 +85,22 @@ jobs:
           test "${#apks[@]}" -gt 0
           for apk in "${apks[@]}"; do
             echo "Checking: $apk"
+
             certificates="$("$build_tools/apksigner" verify --print-certs "$apk" 2>&1)"
-            digest="$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$certificates" | head -1 | tr -d ':')"
+            echo "apksigner certificate output:"
+            printf '%s\n' "$certificates"
+            digest="$(printf '%s\n' "$certificates" | awk 'tolower($0) ~ /certificate sha-256 digest:/ { sub(/^.*certificate sha-256 digest:[[:space:]]*/, ""); gsub(/:/, ""); print; exit }')"
             echo "Expected SHA256: $expected"
             echo "Actual SHA256: $digest"
-            [[ -n "$digest" && "${digest,,}" == "${expected,,}" ]]
+            if [[ -z "$digest" ]]; then
+              echo "::error::Could not read APK signer SHA256 fingerprint."
+              exit 1
+            fi
+            if [[ "${digest,,}" != "${expected,,}" ]]; then
+              echo "::error::APK signer fingerprint mismatch."
+              exit 1
+            fi
+
             debuggable="$("$apkanalyzer" manifest debuggable "$apk")"
             echo "Debuggable: $debuggable"
             [[ "$debuggable" == "false" ]]
