@@ -1,29 +1,110 @@
 
+name: Release
 
-      - name: Verify every public APK
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  LLAMA_CPP_REF: b12099
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache sherpa-onnx
+        uses: actions/cache@v4
+        with:
+          path: app/libs/*.aar
+          key: sherpa-onnx-${{ hashFiles('app/build.gradle.kts') }}
+
+      - name: Restore native model runtime
+        id: llama-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: app/src/main/jniLibs/*/libllama_server.so
+          key: llama-server-three-abis-${{ env.LLAMA_CPP_REF }}-${{ hashFiles('scripts/build-llama-android.sh') }}
+
+      - name: Build native model runtime
+        if: steps.llama-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-llama-android.sh
+
+      - name: Restore signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing"
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/release.jks"
+          test -s "$RUNNER_TEMP/signing/release.jks"
+
+      - name: Build signed release APKs
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          export ORG_GRADLE_PROJECT_KEYSTORE_FILE="$RUNNER_TEMP/signing/release.jks"
+          export ORG_GRADLE_PROJECT_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
+          export ORG_GRADLE_PROJECT_KEY_ALIAS="$KEY_ALIAS"
+          export ORG_GRADLE_PROJECT_KEY_PASSWORD="$KEY_PASSWORD"
+          ./gradlew assembleRelease
+
+      - name: Validate APK ABIs
+        run: python3 scripts/check-apk-abis.py release
+
+      - name: Verify signed APKs
         env:
           SIGNER_SHA256: ${{ vars.RELEASE_SIGNER_SHA256 }}
         shell: bash
         run: |
-          set -euxo pipefail
-
-          echo "Checking Android build tools..."
+          set -euo pipefail
           build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          echo "Build tools: $build_tools"
-
-          for apk in Jarvis-"${GITHUB_REF_NAME}"*.apk; do
-            echo "Checking: $apk"
-
+          for apk in app/build/outputs/apk/release/*.apk; do
+            echo "Checking $apk"
             certificates="$("$build_tools/apksigner" verify --print-certs "$apk")"
-            echo "$certificates"
-
             digest="$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$certificates" | head -1 | tr -d ':')"
-
-            echo "Expected: $SIGNER_SHA256"
-            echo "Actual: $digest"
-
-            [[ "${digest,,}" == "${SIGNER_SHA256,,}" ]]
-
-            echo "Checking debuggable status..."
-            "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest debuggable "$apk"
+            expected="$(echo "$SIGNER_SHA256" | tr -d ':')"
+            [[ "${digest,,}" == "${expected,,}" ]]
+            debuggable="$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest debuggable "$apk")"
+            [[ "$debuggable" == "false" ]]
           done
+
+      - name: Prepare APK files
+        run: |
+          mkdir -p public-apks
+          cp app/build/outputs/apk/release/*.apk public-apks/
+          for apk in public-apks/*.apk; do
+            mv "$apk" "public-apks/Jarvis-${GITHUB_REF_NAME}-$(basename "$apk")"
+          done
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-release-apks
+          path: public-apks/*.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: public-apks/*.apk
