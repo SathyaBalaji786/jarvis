@@ -63,8 +63,7 @@ jobs:
           JARVIS_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           JARVIS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           JARVIS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          ./gradlew assembleRelease
+        run: ./gradlew assembleRelease
 
       - name: Validate APK ABIs
         run: python3 scripts/check-apk-abis.py release
@@ -86,7 +85,7 @@ jobs:
           test "${#apks[@]}" -gt 0
           for apk in "${apks[@]}"; do
             echo "Checking: $apk"
-            certificates="$("$build_tools/apksigner" verify --print-certs "$apk")"
+            certificates="$("$build_tools/apksigner" verify --print-certs "$apk" 2>&1)"
             digest="$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$certificates" | head -1 | tr -d ':')"
             echo "Expected SHA256: $expected"
             echo "Actual SHA256: $digest"
