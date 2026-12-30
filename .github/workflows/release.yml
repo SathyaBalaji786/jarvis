@@ -1,3 +1,4 @@
+
 name: JARVIS Release
 
 on:
@@ -89,14 +90,17 @@ jobs:
             certificates="$("$build_tools/apksigner" verify --print-certs "$apk" 2>&1)"
             echo "apksigner certificate output:"
             printf '%s\n' "$certificates"
-            
-           digest="$(printf '%s\n' "$certificates" | awk 'tolower($0) ~ /certificate sha-256 digest:/ { line=tolower($0); sub(/^.*certificate sha-256 digest:[[:space:]]*/, "", line); gsub(/:/, "", line); print line; exit }')"
-           echo "Expected SHA256: $expected"
+
+            digest="$(printf '%s\n' "$certificates" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -1 | tr -d ':')"
+
+            echo "Expected SHA256: $expected"
             echo "Actual SHA256: $digest"
+
             if [[ -z "$digest" ]]; then
               echo "::error::Could not read APK signer SHA256 fingerprint."
               exit 1
             fi
+
             if [[ "${digest,,}" != "${expected,,}" ]]; then
               echo "::error::APK signer fingerprint mismatch."
               exit 1
